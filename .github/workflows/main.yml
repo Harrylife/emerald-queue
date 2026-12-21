@@ -1,0 +1,56 @@
+name: Deploy to GitHub Pages
+
+on:
+  # Runs every time you change something on the main branch
+  push:
+    branches: ["main"]
+  # Lets you also run it by hand from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Only one deployment at a time
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the files
+        uses: actions/checkout@v4
+
+      - name: Check that config.js has been filled in
+        run: |
+          if grep -q "YOUR-PROJECT" config.js; then
+            echo "::warning file=config.js::databaseURL is still the placeholder. The site will deploy, but it will show a setup screen until you paste in your Firebase database address."
+          fi
+
+      # Only the files the website needs are published (not the README or the rules file)
+      - name: Collect the site files
+        run: |
+          mkdir dist
+          cp index.html config.js dist/
+
+      - name: Set up Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
