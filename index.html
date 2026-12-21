@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emerald SMP Store Queue</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: grid; place-items: center; padding: 20px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at 50% 0%, #0f3d2a, #06110c 70%);
+    color: #eafff3; text-align: center;
+  }
+  main {
+    width: 100%; max-width: 420px; padding: 36px 24px;
+    background: #0c1f16; border: 1px solid #1f5c40; border-radius: 20px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .gem {
+    width: 46px; height: 46px; margin: 4px auto 22px; transform: rotate(45deg);
+    background: linear-gradient(135deg, #8affc1, #17b56a 55%, #0b6b3e);
+    border-radius: 8px; box-shadow: 0 0 30px #17b56a88;
+  }
+  h1 { font-size: 1.5rem; margin-bottom: 8px; }
+  #message { color: #a7d9bf; line-height: 1.5; }
+  #number { font-size: 5rem; font-weight: 800; color: #4dffa0; margin: 18px 0 4px; font-variant-numeric: tabular-nums; }
+  #details { color: #a7d9bf; font-size: .95rem; }
+  .track { height: 10px; margin: 24px 0 8px; background: #16392a; border-radius: 99px; overflow: hidden; }
+  #bar { height: 100%; width: 0; background: #2ee889; transition: width .6s ease; }
+  small { display: block; margin-top: 16px; color: #75a58d; line-height: 1.5; }
+  #note, #closedMsg { margin-top: 14px; color: #ffd27a; font-size: .9rem; line-height: 1.4; }
+  #storeLink, .btn {
+    display: inline-block; margin-top: 22px; padding: 13px 26px; border-radius: 10px; border: 0;
+    background: #2ee889; color: #04160d; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
+  }
+  .btn:disabled { opacity: .6; cursor: wait; }
+  .btn.ghost { background: transparent; color: #a7d9bf; border: 1px solid #1f5c40; margin-top: 0; padding: 11px 18px; }
+  .linkbtn {
+    display: block; margin: 26px auto 0; background: none; border: 0; cursor: pointer;
+    color: #5e8b74; font: inherit; font-size: .85rem; text-decoration: underline;
+  }
+  #staffForm { margin-top: 14px; }
+  #staffForm .btn { width: 100%; margin-top: 6px; }
+  input[type=number] {
+    width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #1f5c40;
+    background: #06110c; color: #eafff3; font: inherit; font-size: 1rem;
+  }
+  #staffMsg, #panelMsg { margin-top: 10px; min-height: 1.2em; color: #ffd27a; font-size: .9rem; line-height: 1.4; }
+  #panelWrap {
+    position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px;
+    background: rgba(0,0,0,.7); overflow-y: auto;
+  }
+  #panel {
+    width: 100%; max-width: 420px; padding: 26px 22px; text-align: left;
+    background: #0c1f16; border: 1px solid #2ee889; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.6);
+  }
+  #panel h2 { font-size: 1.25rem; margin-bottom: 14px; }
+  #siteBox { margin-bottom: 16px; padding: 14px 12px; text-align: center; background: #06110c; border: 1px solid #16392a; border-radius: 12px; }
+  #siteState { margin-bottom: 10px; font-weight: 700; line-height: 1.4; color: #ffd27a; }
+  #siteState.open { color: #4dffa0; }
+  #siteBtn { width: 100%; margin-top: 0; padding: 14px; font-size: 1.05rem; }
+  #siteBtn.stop { background: #ff7b7b; color: #240707; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 18px; }
+  .stat { padding: 10px 6px; text-align: center; background: #06110c; border: 1px solid #16392a; border-radius: 10px; }
+  .stat b { display: block; font-size: 1.6rem; color: #4dffa0; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: .72rem; color: #75a58d; }
+  #panel label.field { display: block; margin-bottom: 6px; font-weight: 700; }
+  #panel label.check { display: flex; gap: 8px; align-items: center; margin: 12px 0; color: #a7d9bf; font-size: .9rem; }
+  .row { display: flex; gap: 10px; margin-top: 14px; }
+  .row .btn { flex: 1; margin-top: 0; padding: 11px 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="gem" aria-hidden="true"></div>
+  <h1 id="title">Emerald SMP Store</h1>
+  <p id="message" aria-live="polite">Joining the queue…</p>
+  <div id="waiting" hidden>
+    <div id="number"></div>
+    <p id="details"></p>
+    <div class="track"><div id="bar"></div></div>
+    <p id="closedMsg" hidden>The store hasn't opened yet. Stay on this page and you'll be sent in automatically as soon as it opens.</p>
+    <small>Keep this page open. You'll be sent to the store automatically when it's your turn.</small>
+  </div>
+  <p id="note" hidden></p>
+  <a id="storeLink" hidden>Go to the store</a>
+
+  <button id="panelBtn" class="btn" type="button" hidden>Staff Panel</button>
+  <button id="staffLink" class="linkbtn" type="button">Staff login</button>
+  <div id="staffForm" hidden>
+    <button id="googleBtn" class="btn" type="button">Sign in with Google</button>
+    <p id="staffMsg" aria-live="polite"></p>
+  </div>
+</main>
+
+<div id="panelWrap" hidden>
+  <section id="panel" role="dialog" aria-labelledby="panelTitle">
+    <h2 id="panelTitle">Staff Panel</h2>
+    <div id="siteBox">
+      <p id="siteState" aria-live="polite">Checking…</p>
+      <button id="siteBtn" class="btn" type="button" disabled>Open Site</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><b id="statReal">–</b><span>real players</span></div>
+      <div class="stat"><b id="statSim">–</b><span>simulated</span></div>
+      <div class="stat"><b id="statTotal">–</b><span>total in line</span></div>
+    </div>
+    <label class="field" for="people">People</label>
+    <input id="people" type="number" min="0" max="1000" step="1" value="0" inputmode="numeric">
+    <label class="check"><input id="hold" type="checkbox"> Keep them in line (they don't leave)</label>
+    <div class="row">
+      <button id="setBtn" class="btn" type="button">Set</button>
+      <button id="clearBtn" class="btn ghost" type="button">Clear</button>
+    </div>
+    <p id="panelMsg" aria-live="polite"></p>
+    <small><b>Open Site</b> starts letting players through to the store, one at a time. Until you click it,
+      everyone waits in the queue. Click <b>Close Site</b> to make them wait again.<br><br>
+      Simulated people stand in line ahead of everyone, including players already waiting.
+      Unless you tick the box, they leave one at a time like real players once the site is open, and every visitor sees them in
+      their position and wait time. Real players only get through once the simulated people are gone.</small>
+    <div class="row" style="margin-top:18px">
+      <button id="logoutBtn" class="btn ghost" type="button">Sign out</button>
+      <button id="closeBtn" class="btn ghost" type="button">Close</button>
+    </div>
+  </section>
+</div>
+
+<script src="config.js"></script>
+<script>
+(() => {
+  const C = window.QUEUE_CONFIG || {};
+  const STORE = C.storeURL || 'https://Emeraldsmp.tebex.store';
+  const INTERVAL_MS = (C.admitEverySeconds || 5) * 1000;   // how often the line moves
+  const POLL_MS = (C.pollSeconds || 3) * 1000;             // how often a waiting page checks in
+  const STALE_MS = (C.staleSeconds || 60) * 1000;          // no check-in for this long = person left
+  const CLEAN_MS = (C.removeAfterSeconds || 600) * 1000;   // leavers are erased after this long
+  const DB = String(C.databaseURL || '').replace(/\/+$/, '');
+  const FB = C.firebaseConfig || {};                        // only used for the staff Google sign-in
+  const FB_READY = !!FB.apiKey && !!FB.authDomain && !String(FB.apiKey + FB.authDomain).includes('YOUR-');
+  const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/';
+  const KEY = 'emeraldQueueTicket';
+  const HINT_KEY = 'emeraldStaffHint';
+  const SV = { '.sv': 'timestamp' };                        // Firebase fills in its own clock
+  const $ = (id) => document.getElementById(id);
+  const enc = encodeURIComponent;
+
+  // Opening the site with ?staff on the end (or #staff) skips the queue and goes straight to the staff login.
+  // Needed because an empty line sends visitors to the store within a second.
+  const STAFF_PAGE = new URLSearchParams(location.search).has('staff') || location.hash === '#staff';
+
+  let ticket = load();
+  const hinted = loadHint();               // this browser was signed in as staff before
+  let pauseQueue = STAFF_PAGE || hinted;   // staff pages don't join the line (until we know they aren't staff)
+  let isStaff = false, staffUser = null;
+  let startPosition = null;
+  let storeClosed = false;
+  let timer = null, inFlight = false, done = false;
+
+  function load() { try { return localStorage.getItem(KEY); } catch { return null; } }
+  function save(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} }
+  function loadHint() { try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return false; } }
+  function saveHint(v) { try { v ? localStorage.setItem(HINT_KEY, '1') : localStorage.removeItem(HINT_KEY); } catch {} }
+
+  // ---- Talking to Firebase over plain web requests ----
+  // Every write is sent as a POST with a method override. That keeps the browser from
+  // needing an extra permission check first, so it works from any GitHub Pages address.
+  class DbError extends Error { constructor(status, text) { super(text); this.status = status; } }
+  const denied = (e) => e instanceof DbError && (e.status === 401 || e.status === 403);
+
+  async function fb(method, path, body, query) {
+    const params = [];
+    if (query) params.push(query);
+    const init = { cache: 'no-store' };
+    if (method !== 'GET') {
+      init.method = 'POST';
+      init.body = body === undefined ? '' : JSON.stringify(body);
+      if (method !== 'POST') params.push('x-http-method-override=' + method);
+    }
+    const url = DB + path + '.json' + (params.length ? '?' + params.join('&') : '');
+    const res = await fetch(url, init);
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new DbError(res.status, (data && data.error) || res.statusText);
+    return data;
+  }
+
+  // ---- Site open / closed (set by staff) ----
+  // /site = { open: true|false, since: when it was last switched }. No /site at all means closed:
+  // players wait in the queue until a staff member clicks "Open Site".
+  // If the database refuses to read it (rules not updated yet), carry on as open so the queue never breaks.
+  async function getSite() {
+    try {
+      const s = await fb('GET', '/site');
+      return { open: !!(s && s.open === true), since: Number(s && s.since) || 0, known: true };
+    } catch (e) {
+      if (denied(e)) return { open: true, since: 0, known: false };
+      throw e;
+    }
+  }
+
+  // ---- Simulated people (set by staff) ----
+  // Stored as { ghosts: how many, since: when they were set, hold: true = they never leave }.
+  // They stand ahead of every real visitor and leave one per "admitEverySeconds", like real people,
+  // but only while the site is open. While it is closed nobody moves, so they stay as they are.
+  // The current number is worked out from the time, so nobody has to keep counting them down.
+  async function getStaffSetting() {
+    try { return await fb('GET', '/staff'); }
+    catch (e) { if (denied(e)) return null; throw e; }   // older rules can't read /staff: carry on without it
+  }
+  const drainStart = (staff, site) => Math.max(Number(staff.since) || 0, (site && site.since) || 0);
+  function ghostsAt(staff, site, t) {
+    const n = staff && Number(staff.ghosts);
+    if (!(n > 0)) return 0;
+    if (staff.hold || !(site && site.open)) return n;
+    const gone = Math.max(0, Math.floor((t - drainStart(staff, site)) / INTERVAL_MS));
+    return Math.max(0, n - gone);
+  }
+  function msUntilNextGhostLeaves(staff, site, t) {
+    if (!staff || staff.hold || !(site && site.open)) return POLL_MS;
+    const s0 = drainStart(staff, site);
+    return s0 + (Math.floor((t - s0) / INTERVAL_MS) + 1) * INTERVAL_MS - t;
+  }
+
+  // ---- Queue logic ----
+  async function join() {
+    const r = await fb('POST', '/queue', { seen: SV });   // Firebase makes a key that sorts by join time
+    ticket = r.name;
+    save(ticket);
+    startPosition = null;
+  }
+
+  async function step() {
+    if (!ticket) await join();
+
+    // Everyone at or ahead of me (keys sort by join time), plus the staff setting
+    const [q, staff, site] = await Promise.all([
+      fb('GET', '/queue', undefined, 'orderBy=' + enc('"$key"') + '&endAt=' + enc('"' + ticket + '"')),
+      getStaffSetting(),
+      getSite(),
+    ]);
+    if (isStaff) return POLL_MS;            // someone just signed in as staff on this page
+    const seenOf = (k) => (q[k] && Number(q[k].seen)) || 0;
+
+    if (!q || !q[ticket]) {                 // my spot was removed, so start again at the back
+      ticket = null; save(null);
+      await join();
+      return 500;
+    }
+    const keys = Object.keys(q).sort();
+    const now = Math.max(...keys.map(seenOf));   // newest check-in = "now", no need to trust my own clock
+
+    if (now - seenOf(ticket) > CLEAN_MS) {  // I was away for a long time, so back of the line
+      fb('DELETE', '/queue/' + ticket).catch(() => {});
+      ticket = null; save(null);
+      await join();
+      return 500;
+    }
+
+    // Tidy up people who left long ago (any visitor can do this)
+    keys.filter((k) => k !== ticket && now - seenOf(k) > CLEAN_MS).slice(0, 5)
+      .forEach((k) => fb('DELETE', '/queue/' + k).catch(() => {}));
+
+    // Real people ahead of me who are still here, then simulated people in front of everyone
+    const ahead = keys.filter((k) => k !== ticket && now - seenOf(k) <= STALE_MS).length;
+    const position = ghostsAt(staff, site, now) + ahead + 1;
+    storeClosed = !site.open;
+
+    await fb('PUT', '/queue/' + ticket + '/seen', SV);   // "I'm still here"
+    render(position);
+
+    if (ahead === 0) {                       // first real person: may be next, if the site is open and no simulated people are left
+      const [seen, last, site2] = await Promise.all([   // read the open/closed switch again, fresh, right before deciding
+        fb('GET', '/queue/' + ticket + '/seen'),
+        fb('GET', '/lastAdmit'),
+        getSite(),
+      ]);
+      if (typeof seen !== 'number') return 500;
+      storeClosed = !site2.open;
+      const g = ghostsAt(staff, site2, seen);
+      if (g > 0) {
+        render(g + 1);
+        return Math.min(POLL_MS, Math.max(300, msUntilNextGhostLeaves(staff, site2, seen) + 150));
+      }
+      if (storeClosed) {                     // the store hasn't been opened by staff: keep waiting
+        render(1);
+        return POLL_MS;
+      }
+      const wait = last ? Math.min(INTERVAL_MS, INTERVAL_MS - (seen - last)) : 0;
+      if (wait <= 0) {
+        await fb('PUT', '/lastAdmit', SV);               // starts the clock for the next person
+        await fb('DELETE', '/queue/' + ticket);
+        finish();
+        return 0;
+      }
+      render(1);
+      return Math.min(POLL_MS, Math.max(300, wait + 150));
+    }
+    return position === 2 ? Math.min(POLL_MS, 1000) : POLL_MS;
+  }
+
+  async function tick() {
+    if (inFlight || done || isStaff || pauseQueue) return;
+    clearTimeout(timer);
+    inFlight = true;
+    let delay = POLL_MS;
+    try {
+      delay = await step();
+      $('note').hidden = true;
+    } catch (e) {
+      showError(e);
+    }
+    inFlight = false;
+    if (isStaff) { leaveQueue(); return; }
+    if (!done) timer = setTimeout(tick, delay);
+  }
+
+  // ---- Screen ----
+  function render(position) {
+    if (isStaff) return;
+    startPosition = Math.max(startPosition || 0, position);
+    $('title').textContent = 'Emerald SMP Store';
+    $('message').textContent = "You're in the queue. Your position:";
+    $('waiting').hidden = false;
+    $('number').textContent = '#' + position;
+    const ahead = position - 1;
+    const secs = position * INTERVAL_MS / 1000;
+    const wait = secs <= 10 ? 'any moment now' : secs < 60 ? 'less than a minute' : `about ${Math.ceil(secs / 60)} min`;
+    $('details').textContent =
+      (ahead === 0 ? "You're next" : ahead === 1 ? '1 person ahead of you' : `${ahead} people ahead of you`) +
+      (storeClosed ? ' • Waiting for the store to open' : ` • Estimated wait: ${wait}`);
+    $('closedMsg').hidden = !storeClosed;
+    const pct = startPosition <= 1 ? 90 : (startPosition - position) / (startPosition - 1) * 100;
+    $('bar').style.width = Math.max(5, pct) + '%';
+    document.title = `#${position} in queue | Emerald SMP`;
+  }
+
+  function finish() {
+    if (isStaff) return;
+    done = true;
+    save(null);
+    $('title').textContent = "It's your turn!";
+    $('message').textContent = 'Taking you to the store…';
+    $('waiting').hidden = true;
+    $('note').hidden = true;
+    $('closedMsg').hidden = true;
+    $('storeLink').href = STORE;
+    $('storeLink').hidden = false;
+    document.title = "It's your turn!";
+    setTimeout(() => location.assign(STORE), 1200);
+  }
+
+  function showError(e) {
+    let text = 'Connection problem. Trying again…';
+    if (e instanceof DbError) {
+      if (denied(e)) {
+        text = 'The queue database refused the request. The site owner needs to publish the rules from firebase-rules.json (README, Part 1, step 4).';
+      } else if (e.status === 404) {
+        text = 'The queue database was not found. The site owner needs to check databaseURL in config.js.';
+      } else {
+        text = 'The queue database had a problem (' + e.status + '). Trying again…';
+      }
+    }
+    $('note').textContent = text;
+    $('note').hidden = false;
+  }
+
+  function setupNeeded() {
+    $('title').textContent = 'Almost ready';
+    $('message').textContent = 'The queue is not connected to a database yet. Open config.js and paste in your Firebase database URL (see README.md).';
+    $('staffLink').hidden = true;
+  }
+
+  // ---- Staff: Google sign-in ----
+  // Signing in with Google proves who you are to Firebase. The database rules (set in Firebase, not here)
+  // only accept changes to the "People" setting from the staff Google accounts, so nobody else can change it.
+  let authApi = null, authLoading = null;
+  function loadAuth() {                      // only loaded when someone opens the staff login
+    if (authApi) return Promise.resolve(authApi);
+    if (!FB_READY) return Promise.reject(new Error('not-configured'));
+    if (!authLoading) {
+      authLoading = Promise.all([import(SDK + 'firebase-app.js'), import(SDK + 'firebase-auth.js')])
+        .then(([app, A]) => { authApi = { auth: A.getAuth(app.initializeApp(FB)), A }; return authApi; })
+        .catch((e) => { authLoading = null; throw e; });
+    }
+    return authLoading;
+  }
+
+  function restoredUser(api) {               // the Google account this browser was already signed in with, if any
+    return new Promise((resolve) => {
+      let off = null, finished = false;
+      const finish1 = (u) => { if (finished) return; finished = true; if (off) off(); resolve(u); };
+      off = api.A.onAuthStateChanged(api.auth, finish1);
+    });
+  }
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  async function verifyStaff(user) {         // asks Firebase itself: only staff accounts may read /staffCheck
+    if (!user || !user.email || user.emailVerified === false) return false;
+    try {
+      await fb('GET', '/staffCheck', undefined, 'auth=' + enc(await user.getIdToken()));
+      return true;
+    } catch (e) { if (denied(e)) return false; throw e; }
+  }
+
+  function leaveQueue() {                    // staff are not part of the line
+    clearTimeout(timer);
+    if (ticket) fb('DELETE', '/queue/' + ticket).catch(() => {});
+    ticket = null; save(null);
+  }
+
+  function becomeStaff(user) {
+    isStaff = true; staffUser = user; pauseQueue = true;
+    saveHint(true);
+    leaveQueue();
+    $('title').textContent = 'Staff mode';
+    $('message').textContent = `Signed in as ${user.email}. You're not in the queue.`;
+    $('waiting').hidden = true;
+    $('note').hidden = true;
+    $('storeLink').hidden = true;
+    $('staffLink').hidden = true;
+    $('staffForm').hidden = true;
+    $('panelBtn').hidden = false;
+    document.title = 'Staff | Emerald SMP';
+  }
+
+  function showStaffLogin(message) {
+    $('title').textContent = 'Staff login';
+    $('message').textContent = 'Sign in with your staff Google account to open the Staff Panel. You are not in the queue on this page.';
+    $('waiting').hidden = true;
+    $('staffLink').hidden = true;
+    $('staffForm').hidden = false;
+    $('staffMsg').textContent = message || '';
+    document.title = 'Staff login | Emerald SMP';
+    loadAuth().catch(() => {});              // get the sign-in code ready so the pop-up opens instantly on click
+  }
+
+  async function startStaffFlow() {          // this browser was staff before, or the ?staff page was opened
+    $('message').textContent = STAFF_PAGE ? 'Checking staff sign-in…' : 'One moment…';
+    let notStaff = false;
+    try {
+      const api = await withTimeout(loadAuth(), 10000);
+      const user = await withTimeout(restoredUser(api), 10000);
+      if (user && await verifyStaff(user)) { becomeStaff(user); return; }
+      if (user) await api.A.signOut(api.auth);
+      notStaff = true;
+    } catch { /* Google sign-in code could not load: treat as a normal visitor for now */ }
+    if (notStaff) saveHint(false);
+    if (STAFF_PAGE) {
+      showStaffLogin(notStaff ? '' : 'Could not load Google sign-in. Check your connection and refresh.');
+    } else {
+      pauseQueue = false;
+      $('message').textContent = 'Joining the queue…';
+      tick();
+    }
+  }
+
+  function signInError(e) {
+    switch (e && e.code) {
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request': return 'The sign-in window was closed. Try again.';
+      case 'auth/popup-blocked': return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+      case 'auth/unauthorized-domain': return "This website's address isn't allowed in Firebase yet. Add it under Authentication, Settings, Authorized domains (README, Staff sign-in).";
+      case 'auth/operation-not-allowed': return 'Google sign-in is switched off in Firebase (Authentication, Sign-in method).';
+      case 'auth/invalid-api-key':
+      case 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': return 'The apiKey in config.js looks wrong. Copy firebaseConfig from Firebase again.';
+      default: return 'Sign-in failed (' + ((e && (e.code || e.message)) || 'unknown') + ').';
+    }
+  }
+
+  $('staffLink').addEventListener('click', () => {
+    $('staffForm').hidden = !$('staffForm').hidden;
+    if (!$('staffForm').hidden) loadAuth().catch(() => {});
+  });
+
+  $('googleBtn').addEventListener('click', () => {
+    const msg = $('staffMsg');
+    msg.textContent = '';
+    if (!FB_READY) { msg.textContent = 'Google sign-in is not set up yet. The site owner needs to paste firebaseConfig into config.js (README, Staff sign-in).'; return; }
+    if (!authApi) { msg.textContent = 'Getting Google sign-in ready… try again in a second.'; loadAuth().catch(() => { msg.textContent = 'Could not load Google sign-in. Check your connection and refresh.'; }); return; }
+    $('googleBtn').disabled = true;
+    // The pop-up is opened straight from the click (browsers block pop-ups that wait for anything first).
+    authApi.A.signInWithPopup(authApi.auth, new authApi.A.GoogleAuthProvider())
+      .then(async (cred) => {
+        if (await verifyStaff(cred.user)) { becomeStaff(cred.user); return; }
+        msg.textContent = "That Google account isn't on the staff list. If it should be, check that your email is in the published Firebase rules (README, Staff sign-in).";
+        await authApi.A.signOut(authApi.auth);
+      })
+      .catch((e) => { msg.textContent = e instanceof DbError ? 'Connection problem. Try again.' : signInError(e); })
+      .finally(() => { $('googleBtn').disabled = false; });
+  });
+
+  // ---- Staff Panel ----
+  let panelTimer = null, panelFilled = false, panelTouched = false;
+  let lastSite = null, siteBusy = false;
+
+  function showSiteState(site) {
+    const btn = $('siteBtn'), st = $('siteState');
+    if (!site.known) {
+      st.textContent = 'Site status unknown. Firebase needs the newest rules.';
+      st.className = ''; btn.disabled = true; btn.className = 'btn'; btn.textContent = 'Open Site';
+      return;
+    }
+    st.className = site.open ? 'open' : '';
+    st.textContent = site.open ? 'Site is OPEN. Players are being let through to the store.'
+                               : 'Site is CLOSED. Players are waiting in the queue.';
+    btn.textContent = site.open ? 'Close Site' : 'Open Site';
+    btn.className = site.open ? 'btn stop' : 'btn';
+    btn.disabled = siteBusy;
+  }
+
+  function openPanel() {
+    $('panelWrap').hidden = false;
+    panelFilled = false; panelTouched = false;
+    $('panelMsg').textContent = '';
+    refreshPanel();
+  }
+  function closePanel() {
+    $('panelWrap').hidden = true;
+    clearTimeout(panelTimer);
+  }
+
+  async function refreshPanel() {
+    clearTimeout(panelTimer);
+    if ($('panelWrap').hidden) return;
+    try {
+      const q = await fb('GET', '/queue');
+      let staff = null;
+      try { staff = await fb('GET', '/staff'); }
+      catch (e) { if (denied(e)) { $('panelMsg').textContent = 'Firebase needs the newest rules before this works. Publish firebase-rules.json (README, Staff sign-in).'; } else throw e; }
+      const site = await getSite();
+      lastSite = site;
+      showSiteState(site);
+      const seens = Object.values(q || {}).map((v) => (v && Number(v.seen)) || 0);
+      const now = Math.max(Date.now(), ...seens);
+      const real = seens.filter((s) => now - s <= STALE_MS).length;
+      const sim = ghostsAt(staff, site, now);
+      $('statReal').textContent = real;
+      $('statSim').textContent = sim;
+      $('statTotal').textContent = real + sim;
+      if (!panelFilled && !panelTouched) {   // start the boxes at what everyone is seeing right now (never over what you typed)
+        $('people').value = sim;
+        $('hold').checked = !!(staff && staff.hold);
+        panelFilled = true;
+      }
+    } catch (e) {
+      $('panelMsg').textContent = 'Connection problem. Trying again…';
+    }
+    panelTimer = setTimeout(refreshPanel, 2000);
+  }
+
+  async function saveSetting(n, hold) {
+    try {
+      const token = await staffUser.getIdToken();          // proves it is you; Firebase checks it against the rules
+      await fb('PUT', '/staff', { ghosts: n, since: SV, hold }, 'auth=' + enc(token));
+      $('panelMsg').textContent = n === 0 ? 'Cleared. The queue is back to real players only.'
+        : `Saved: ${n} ${n === 1 ? 'person' : 'people'} in line. Everyone sees it within a few seconds.`;
+      refreshPanel();
+    } catch (e) {
+      $('panelMsg').textContent = denied(e)
+        ? 'Firebase refused this. Check that the newest firebase-rules.json, with your email, is published (README, Staff sign-in).'
+        : 'Connection problem. Try again.';
+    }
+  }
+
+  async function setSite(open) {
+    if (siteBusy) return;
+    siteBusy = true; $('siteBtn').disabled = true;
+    try {
+      const auth = 'auth=' + enc(await staffUser.getIdToken());   // proves it is you; Firebase checks it against the rules
+      if (open) {
+        await fb('PUT', '/site', { open: true, since: SV }, auth);
+        $('panelMsg').textContent = 'Site opened. Players are being let through, one at a time.';
+      } else {
+        const [staff, before] = await Promise.all([getStaffSetting(), getSite()]);
+        await fb('PUT', '/site', { open: false, since: SV }, auth);
+        $('panelMsg').textContent = 'Site closed. Players wait in the queue until you open it again.';
+        // Simulated people stop leaving while closed. Save how many are left right now (by Firebase's clock),
+        // so they carry on from that number when you open again.
+        if (before.open && staff && Number(staff.ghosts) > 0 && !staff.hold) {
+          const s = await fb('GET', '/site');
+          const t = Number(s && s.since);
+          if (t) await fb('PUT', '/staff', { ghosts: ghostsAt(staff, before, t), since: t, hold: false }, auth);
+        }
+      }
+    } catch (e) {
+      $('panelMsg').textContent = denied(e)
+        ? 'Firebase refused this. Check that the newest firebase-rules.json, with your email, is published (README, Staff sign-in).'
+        : 'Connection problem. Try again.';
+    }
+    siteBusy = false;
+    refreshPanel();
+  }
+
+  $('siteBtn').addEventListener('click', () => { if (lastSite) setSite(!lastSite.open); });
+  $('people').addEventListener('input', () => { panelTouched = true; });
+  $('hold').addEventListener('change', () => { panelTouched = true; });
+  $('panelBtn').addEventListener('click', openPanel);
+  $('closeBtn').addEventListener('click', closePanel);
+  $('panelWrap').addEventListener('click', (e) => { if (e.target === $('panelWrap')) closePanel(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+  $('setBtn').addEventListener('click', () => {
+    const n = Math.max(0, Math.min(1000, Math.floor(Number($('people').value) || 0)));
+    $('people').value = n;
+    saveSetting(n, $('hold').checked);
+  });
+  $('clearBtn').addEventListener('click', () => {
+    $('people').value = 0; $('hold').checked = false;
+    saveSetting(0, false);
+  });
+  $('logoutBtn').addEventListener('click', async () => {
+    saveHint(false);
+    try { if (authApi) await authApi.A.signOut(authApi.auth); } catch {}
+    location.reload();
+  });
+
+  // ---- Start ----
+  if (!/^https?:\/\/./.test(DB) || DB.includes('YOUR-PROJECT')) {
+    setupNeeded();
+    return;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });  // Back from the store
+  if (STAFF_PAGE || hinted) {
+    if (!FB_READY && STAFF_PAGE) { showStaffLogin(); }
+    else if (!FB_READY) { saveHint(false); pauseQueue = false; tick(); }
+    else startStaffFlow();
+  } else {
+    tick();
+  }
+})();
+</script>
+</body>
+</html>
