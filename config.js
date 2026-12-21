@@ -3,7 +3,7 @@
 // ============================================================
 window.QUEUE_CONFIG = {
   // 1) Paste your Firebase Realtime Database URL between the quotes (see README.md, Part 1).
-  databaseURL: "https://YOUR-PROJECT-default-rtdb.firebaseio.com",
+  databaseURL: "https://emerald-queue-default-rtdb.firebaseio.com/",
 
   // 2) Where people are sent when it is their turn.
   storeURL: "https://Emeraldsmp.tebex.store",
